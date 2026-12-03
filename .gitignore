@@ -1,0 +1,6 @@
+﻿*.state
+*.state.tmp
+*.key
+*.pem
+__pycache__/
+*.pyc
