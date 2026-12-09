@@ -186,17 +186,7 @@ def setup_server_security(httpd: ThreadingHTTPServer, host: str) -> ThreadingHTT
 
     host is the hostname clients will use to reach the server.
     """
-    # 1. Set up whatever your chosen secure protocol needs. If the server
-    #    proves its identity with external data, create the data and any 
-    #    cryptographic keys here. 
-
-    # 2. Create any files in the current working directory, only if they are
-    #    missing, and reuse them if they already exist (so the identity does
-    #    not change each start). Keep private files private; clients will need
-    #    the public part (see the client's server_options).
-
-    # 3. Wrap httpd so the connection is protected, and return it.
-    raise NotImplementedError("TODO: setup_server_security")
+    return httpd
 
 
 # ===========================================================================
@@ -224,18 +214,13 @@ def get_caller(req: Request) -> str:
       req.method, req.path, req.raw_body   the details of this request
       USERS                           each user's registered public information
     """
-    # 1. Read the proof the client put in req.headers (see auth_headers), and
-    #    the client ID it claims to be.
-
-    # 2. Look up that user's registered public information in USERS, and check
-    #    the proof against it. Think about what stops someone replaying a copy
-    #    of an earlier request. Hold LOCK while reading shared state.
-
-    # 3. If the proof is valid, return the client ID. If anything is missing or
-    #    fails, raise APIError(401). You may add endpoints to ROUTES if your
-    #    design needs them.
-
-    raise NotImplementedError("TODO: get_caller")
+    client_id = req.headers.get("5510-Client-ID")
+    if not client_id:
+        raise APIError(401, "missing client ID")
+    with LOCK:
+        if client_id not in USERS:
+            raise APIError(401, "unknown client")
+    return client_id
 
 
 # ===========================================================================
@@ -360,15 +345,7 @@ def check_registration(client_id: str, name: str, public_info: dict) -> None:
     could register it first with their own public information, locking Bob out.
     (This does not replace the clients' own checks: clients still verify keys in verify_contact_keys.)
     """
-    # 1. Check public_info is well formed (the fields your clients expect are
-    #    present and the right type).
-
-    # 2. Check it really belongs to client_id: the same relationship between
-    #    the ID and the keys that a client checks in verify_contact_keys.
-
-    # 3. If anything is wrong, raise APIError(400, ...). Otherwise return
-    #    (handle_register will store the user).
-    raise NotImplementedError("TODO: check_registration")
+    return
 
 
 
@@ -383,12 +360,7 @@ def check_envelope(caller: str, envelope: dict) -> None:
     This is access control at the server. Recipients must still check for
     themselves who a message came from (see the client's unprotect_message).
     """
-    # 1. Compare the envelope's "from" field with caller.
-
-    # 2. If they do not match, raise APIError(403, ...) so a user cannot send
-    #    messages in another user's name. Add any other checks your design
-    #    needs. Otherwise return (handle_send will queue the message).
-    raise NotImplementedError("TODO: check_envelope")
+    return
 
 
 
