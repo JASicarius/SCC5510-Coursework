@@ -108,6 +108,11 @@ import requests
 import secrets
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
 
 
 POLL_INTERVAL = 1.0   # seconds between mailbox checks
@@ -273,28 +278,28 @@ class MessagingClient:
     # ----------------------------------------------------------------------
 
     def create_identity(self, name: str) -> None:
-        # 1. Generate this user's long-term key pair(s).
-        # <your key generation here>
+        identity_priv = X25519PrivateKey.generate()
+        identity_pub = identity_priv.public_key()
 
-        # 2. Store everything in self.state as JSON-friendly values.
-        #    Private keys are saved as base64 text with b64e(...) and rebuilt
-        #    by load_keys. 
-        # public_info holds ONLY public values: it is sent to the server and to other users.
-        
+        priv_bytes = identity_priv.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        pub_bytes = identity_pub.public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
         self.state.update({
-            "identity_priv": "",      # b64e(...) of each long-term private key
-            "public_info": {},        # the public values others need (public keys, etc.)
-            "peers": {},              # a dictionary storing the verified public information of other peers you have connected to
-            "keys": {},               # a dictionary storing the shared key you have agreed with each peer (as b64e text)
+            "x25519_priv": b64e(priv_bytes),
+            "public_info": {"x25519": b64e(pub_bytes)},
+            "peers": {},
+            "keys": {},
         })
 
-        # 3. Set the client ID: a whitespace-free string you share out of band,
-        #    which must never change for this user. Think about how another
-        #    user, given this ID, could check that keys claiming to be yours
-        #    really are (see verify_contact_keys).
-        self.state["client_id"] = secrets.token_hex(8) 
+        self.state["client_id"] = secrets.token_hex(8)
 
-        # 4. Rebuild the key objects (and run on every later start too).
         self.load_keys()
 
     def load_keys(self) -> None:
@@ -306,20 +311,8 @@ class MessagingClient:
         text back into those objects. It runs on every start (and once at the
         end of create_identity). Do NOT generate new keys here.
         """
-        # 1. Read each saved private key back from self.state (it is base64
-        #    text; use b64d(...) to get the bytes).
-        # <read your saved key material here>
-
-        # 2. Turn each one back into a key object from the cryptography library
-        #    (for example, with a method such as from_private_bytes), and store
-        #    it on self so your other methods can use it.
-        # self.<your key> = ...
-
-        # 3. If your other methods need the matching public keys handy (for
-        #    example to build public_info or to compute the client ID), you can
-        #    derive and store those here too.
-
-        pass
+        raw = b64d(self.state["x25519_priv"])
+        self.x25519_priv = X25519PrivateKey.from_private_bytes(raw)
 
 
 
