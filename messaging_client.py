@@ -106,16 +106,12 @@ import sys
 import threading
 import requests
 import secrets
-
-# ===========================================================================
-# TODO: Add any imports you need here.
-# You may use any standard Python libraries.
-# You must use cryptography.io for all cryptographic functions.
-# Your implementation must work on SCC machines.
-# ===========================================================================
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.exceptions import InvalidTag
 
 
 POLL_INTERVAL = 1.0   # seconds between mailbox checks
+TEMP_KEY = bytes.fromhex("dbcae060bea8b413a19ccb27c2ab266801100c887269338f67cd227dd27a9995")
 
 
 # ===========================================================================
@@ -477,11 +473,15 @@ class MessagingClient:
         Send text (the message) to peer_id. Called whenever the user types a
         message. Messages of up to 300 characters must work. 
         """
+        nonce = os.urandom(12)
+        aad = encode_fields("msg", self.client_id, peer_id)
+        ciphertext = AESGCM(TEMP_KEY).encrypt(nonce, text.encode("utf-8"), aad)
         envelope = {
             "type": "message",
             "from": self.client_id,
             "to": peer_id,
-            "text": text,
+            "nonce": b64e(nonce),
+            "ciphertext": b64e(ciphertext),
         }
         self._request("POST", "/send", envelope)
 
@@ -508,10 +508,14 @@ class MessagingClient:
         Recover the text from a message envelope. Return the text only if every
         check passes; otherwise raise SecurityError. 
         """
-        text = envelope.get("text")
-        if not isinstance(text, str):
-            raise SecurityError("Message has no text.")
-        return text
+        nonce = b64d(envelope["nonce"])
+        ciphertext = b64d(envelope["ciphertext"])
+        aad = encode_fields("msg", envelope["from"], envelope["to"])
+        try:
+            plaintext = AESGCM(TEMP_KEY).decrypt(nonce, ciphertext, aad)
+        except InvalidTag:
+            raise SecurityError("Message authentication failed (incorrect key).")
+        return plaintext.decode("utf-8")
 
     # ----------------------------------------------------------------------
     # PROVIDED - DO NOT MODIFY: collecting messages
