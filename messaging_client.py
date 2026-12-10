@@ -116,7 +116,6 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
 POLL_INTERVAL = 1.0   # seconds between mailbox checks
-TEMP_KEY = bytes.fromhex("dbcae060bea8b413a19ccb27c2ab266801100c887269338f67cd227dd27a9995")
 
 
 # ===========================================================================
@@ -450,16 +449,31 @@ class MessagingClient:
         information is peer_info (from verify_contact_keys). The server must not
         be able to learn this key. 
         """
-        # 1. Use your own long-term key(s) and the peer's public information to
-        #    compute a shared secret that only the two of you can compute.
+        peer_pub = X25519PublicKey.from_public_bytes(b64d(peer_info["x25519"]))
+        shared = self.x25519_priv.exchange(peer_pub)
 
-        # 2. Turn that secret into a symmetric key (do not use the raw shared
-        #    secret directly as a key; derive a key from it).
+        first, second = sorted([self.client_id, peer_id])
+        key = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=encode_fields("agree_key", first, second),
+        ).derive(shared)
 
-        # 3. Store the key in self.state (keyed by peer_id) so you do not have
-        #    to repeat this, and so it survives a restart. Then return it.
-        return None
+        with self.lock:
+            self.state["keys"][peer_id] = b64e(key)
+            self.save_state()
+        return key
 
+    def key_for(self, peer_id: str) -> bytes:
+        with self.lock:
+            stored = self.state["keys"].get(peer_id)
+        if stored:
+            return b64d(stored)
+
+        record = self._request("GET", "/lookup/" + peer_id)
+        peer_info = self.verify_contact_keys(peer_id, record)
+        return self.agree_key(peer_id, peer_info)
 
     def send_message(self, peer_id: str, text: str) -> None:
         """
@@ -468,7 +482,7 @@ class MessagingClient:
         """
         nonce = os.urandom(12)
         aad = encode_fields("msg", self.client_id, peer_id)
-        ciphertext = AESGCM(TEMP_KEY).encrypt(nonce, text.encode("utf-8"), aad)
+        ciphertext = AESGCM(self.key_for(peer_id)).encrypt(nonce, text.encode("utf-8"), aad)
         envelope = {
             "type": "message",
             "from": self.client_id,
@@ -505,7 +519,7 @@ class MessagingClient:
         ciphertext = b64d(envelope["ciphertext"])
         aad = encode_fields("msg", envelope["from"], envelope["to"])
         try:
-            plaintext = AESGCM(TEMP_KEY).decrypt(nonce, ciphertext, aad)
+            plaintext = AESGCM(self.key_for(envelope["from"])).decrypt(nonce, ciphertext, aad)
         except InvalidTag:
             raise SecurityError("Message authentication failed (incorrect key).")
         return plaintext.decode("utf-8")
