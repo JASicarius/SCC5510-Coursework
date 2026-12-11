@@ -16,13 +16,13 @@ HOW TO COMPLETE THIS FILE
 List every key or key pair your system uses, one per row. The first row is a
 worked example showing the level of detail expected; replace it with your own.
 
+
 | Key | Algorithm | Long-term or short-term? | Held by | Used for | Created in (file, function, lines) |
 |---|---|---|---|---|---|
-| *(example)* User encryption key pair | RSA | Long-term | Each user (private); others hold the public half | Encrypting messages to this user so only the user can decrypt | messaging_client.py, create_identity, lines 00-00 |
-This is only an example of the detail and format expected, not a suggested design.
-| ___ | ___ | ___ | ___ | ___ | ___ |
-| ___ | ___ | ___ | ___ | ___ | ___ |
-| ___ | ___ | ___ | ___ | ___ | ___ |
+| Identity/key-agreement key pair. | X25519 (ECDH) | Long-term | Each user (private) & others hold the public counterpart. | Agreeing a per-pair shared secret the server cannot learn. | messaging_client.py, create_identity, lines 284–295 |
+| Signing key pair. | Ed25519 | Long-term | Each user (private) & public counterpart published and hashed into the ID. | Signing requests (SR2) and signing own X25519 key (SR4). The client ID = SHA-256 of its public key. | messaging_client.py, create_identity, lines 297–307 |
+| Per-conversation message key. | AES-256-GCM via HKDF-SHA256 | Short-term (per pair) | Only the two clients | Encrypting and authenticating message contents (SR5) | messaging_client.py, agree_key, lines 491–500 |
+| Server TLS key + self-signed cert. | EC P-256 | Long-term (server) | Server (key) & the clients pin the cert. | TLS channel and server authentication (SR1) | messaging_server.py, setup_server_security, lines 208–225 |
 
 ---
 
