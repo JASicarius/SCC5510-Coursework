@@ -71,3 +71,21 @@ If you did not fully meet it, say what is missing instead.
 | How your design meets this | Each message is encrypted with AES-256-GCM under fresh 96-bit nonce. The AAD binds sender & recipient IDs, so a tampered or redirected envelope fails the integrity check on decryption. Only the two clients (sender/recipient) hold the key, so the server only relays ciphertext which it cannot read or alter undetected. |
 | Where (file, function, lines) | send_message in messaging_client.py (lines 522-532) & unprotect_message in messaging_client.py (lines 557-564)|
 ---
+
+## Limitations
+
+1. Long-term private keys are stored unencrypted in the client `.state` file and the server key file, which are readable by anyone with file access.
+2. Each pair uses one long-term X25519 key, so if a private key is compromised it exposes all past messages.
+3. `SEEN_NONCES` grows without bound and none are ever removed, a long-running server would need to expire old nonces to prevent this being a problem. Since requests older than MAX_SKEW are already rejected than older nonces could easily be expired without any downside.
+4. The server certificate is self-signed and pinned with no CA or rotation, which introduces a trust on first use weakness.
+
+## AI Acknowledgement
+
+System: Claude (Opus 4.8)
+Publisher: Anthropic
+URL: https://claude.ai
+What Claude assisted with:
+1. Helping plan the stages/order of implementation.
+2. Assisting with debugging errors in my code.
+3. Reviewed my code at the end of each stage.
+4. Re-explained cryptographic concepts from the lectures where appropriate, to ensure I fully understood what I was building.

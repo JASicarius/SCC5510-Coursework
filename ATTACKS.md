@@ -16,7 +16,7 @@ script should print clearly whether the attack succeeded or failed.
 
 ---
 
-## Attack 1: <name>
+## Attack 1: Mailbox Theft
 
 | | |
 |---|---|
@@ -34,8 +34,8 @@ script should print clearly whether the attack succeeded or failed.
 Any set-up (which programs to start first, and in what order), or "None": ___
 
 **Expected output**
-- Normal mode (attack fails): ___
-- Insecure mode (attack succeeds): ___
+- Normal mode (attack fails): python attack_mailbox_theft.py
+- Insecure mode (attack succeeds): python attack_mailbox_theft.py --insecure
 
 **Defence**
 
@@ -47,7 +47,7 @@ Any set-up (which programs to start first, and in what order), or "None": ___
 
 ---
 
-## Attack 2: <name>
+## Attack 2: Key Substitution
 
 | | |
 |---|---|
