@@ -105,16 +105,15 @@ import os
 import sys
 import threading
 import requests
+import time
 import secrets
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.exceptions import InvalidTag
+from cryptography.exceptions import InvalidTag, InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 
 POLL_INTERVAL = 1.0   # seconds between mailbox checks
@@ -387,15 +386,16 @@ class MessagingClient:
           path    e.g. "/receive"
           body    the exact bytes of the request body (b"" if there is none)
         """
-
-        # 1. Produce whatever proves this request came from you, using your
-        #    long-term key(s) loaded in load_keys. Think about what stops
-        #    someone replaying a copy of it later.
-
-        # 2. Return it as headers (a dict of strings). Header values must be
-        #    strings, so use b64e(...) for any bytes. Include whatever
-        #    get_caller needs to identify you and check the proof.
-        return {"5510-Client-ID": self.client_id}
+        timestamp = str(int(time.time()))
+        nonce = b64e(os.urandom(16))
+        to_sign = encode_fields("request", self.client_id, method, path, body, timestamp, nonce)
+        signature = self.ed25519_priv.sign(to_sign)
+        return {
+            "5510-Client-ID": self.client_id,
+            "5510-Timestamp": timestamp,
+            "5510-Nonce": nonce,
+            "5510-Signature": b64e(signature),
+        }
 
     # ----------------------------------------------------------------------
     # PROVIDED - MAY MODIFY: connecting
@@ -464,14 +464,23 @@ class MessagingClient:
         server just echoes back the ID you asked for, so checking
         record["client_id"] == peer_id proves nothing.
         """
-        # 1. Pull the public information out of the record.
+    def verify_contact_keys(self, peer_id: str, record: dict) -> dict:
+        info = record["public_info"]
 
-        # 2. Check it really belongs to peer_id. Think about how peer_id relates
-        #    to the keys (this is the check you designed in create_identity).
-        #    Raise SecurityError if the check fails.
+        sign_pub_bytes = b64d(info["ed25519"])
+        digest = hashes.Hash(hashes.SHA256())
+        digest.update(sign_pub_bytes)
+        if digest.finalize().hex() != peer_id:
+            raise SecurityError("Client ID does not match the peer's signing key")
 
-        # 3. Return the verified public information.
-        return record["public_info"]
+        sign_pub = Ed25519PublicKey.from_public_bytes(sign_pub_bytes)
+        try:
+            sign_pub.verify(b64d(info["x25519_sig"]),
+                            encode_fields("x25519-identity-key", b64d(info["x25519"])))
+        except InvalidSignature:
+            raise SecurityError("Invalid signature on the peer's X25519 key")
+
+        return info
 
 
     def agree_key(self, peer_id: str, peer_info: dict) -> bytes:
