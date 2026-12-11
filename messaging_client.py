@@ -106,7 +106,6 @@ import sys
 import threading
 import requests
 import time
-import secrets
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag, InvalidSignature
 from cryptography.hazmat.primitives import serialization

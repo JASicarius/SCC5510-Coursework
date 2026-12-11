@@ -89,7 +89,14 @@ import argparse
 import base64
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+MAX_SKEW = 60   
+SEEN_NONCES = {}
 
 # ===========================================================================
 # TODO: Add any imports you need here.
@@ -214,12 +221,39 @@ def get_caller(req: Request) -> str:
       req.method, req.path, req.raw_body   the details of this request
       USERS                           each user's registered public information
     """
-    client_id = req.headers.get("5510-Client-ID")
-    if not client_id:
-        raise APIError(401, "missing client ID")
+    h = req.headers
+    client_id = h.get("5510-Client-ID")
+    timestamp = h.get("5510-Timestamp")
+    nonce = h.get("5510-Nonce")
+    signature = h.get("5510-Signature")
+    if not (client_id and timestamp and nonce and signature):
+        raise APIError(401, "missing authentication headers")
+
     with LOCK:
-        if client_id not in USERS:
-            raise APIError(401, "unknown client")
+        user = USERS.get(client_id)
+    if user is None:
+        raise APIError(401, "unknown client")
+
+    to_sign = encode_fields("request", client_id, req.method, req.path,
+                            req.raw_body, timestamp, nonce)
+    try:
+        pub = Ed25519PublicKey.from_public_bytes(b64d(user["public_info"]["ed25519"]))
+        pub.verify(b64d(signature), to_sign)
+    except (InvalidSignature, ValueError):
+        raise APIError(401, "bad signature")
+
+    try:
+        ts = int(timestamp)
+    except ValueError:
+        raise APIError(401, "bad timestamp")
+    now = int(time.time())
+    if abs(now - ts) > MAX_SKEW:
+        raise APIError(401, "request expired")
+    with LOCK:
+        if nonce in SEEN_NONCES:
+            raise APIError(401, "replayed request")
+        SEEN_NONCES[nonce] = now
+
     return client_id
 
 
@@ -345,7 +379,23 @@ def check_registration(client_id: str, name: str, public_info: dict) -> None:
     could register it first with their own public information, locking Bob out.
     (This does not replace the clients' own checks: clients still verify keys in verify_contact_keys.)
     """
-    return
+    try:
+        sign_pub_bytes = b64d(public_info["ed25519"])
+        x25519_bytes = b64d(public_info["x25519"])
+        sig = b64d(public_info["x25519_sig"])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise APIError(400, "malformed public_info")
+
+    digest = hashes.Hash(hashes.SHA256())
+    digest.update(sign_pub_bytes)
+    if digest.finalize().hex() != client_id:
+        raise APIError(400, "client ID does not match signing key")
+
+    try:
+        Ed25519PublicKey.from_public_bytes(sign_pub_bytes).verify(
+            sig, encode_fields("x25519-identity-key", x25519_bytes))
+    except (InvalidSignature, ValueError):
+        raise APIError(400, "bad signature on X25519 key")
 
 
 
@@ -360,7 +410,8 @@ def check_envelope(caller: str, envelope: dict) -> None:
     This is access control at the server. Recipients must still check for
     themselves who a message came from (see the client's unprotect_message).
     """
-    return
+    if envelope.get("from") != caller:
+        raise APIError(403, "envelope sender does not match caller")
 
 
 
