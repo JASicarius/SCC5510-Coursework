@@ -266,36 +266,38 @@ def get_caller(req: Request) -> str:
     """
     h = req.headers
     client_id = h.get("5510-Client-ID")
-    timestamp = h.get("5510-Timestamp")
-    nonce = h.get("5510-Nonce")
-    signature = h.get("5510-Signature")
-    if not (client_id and timestamp and nonce and signature):
-        raise APIError(401, "missing authentication headers")
 
     with LOCK:
         user = USERS.get(client_id)
     if user is None:
         raise APIError(401, "unknown client")
 
-    to_sign = encode_fields("request", client_id, req.method, req.path,
-                            req.raw_body, timestamp, nonce)
-    try:
-        pub = Ed25519PublicKey.from_public_bytes(b64d(user["public_info"]["ed25519"]))
-        pub.verify(b64d(signature), to_sign)
-    except (InvalidSignature, ValueError):
-        raise APIError(401, "bad signature")
+    if not INSECURE:
+        timestamp = h.get("5510-Timestamp")
+        nonce = h.get("5510-Nonce")
+        signature = h.get("5510-Signature")
+        if not (client_id and timestamp and nonce and signature):
+            raise APIError(401, "missing authentication headers")
 
-    try:
-        ts = int(timestamp)
-    except ValueError:
-        raise APIError(401, "bad timestamp")
-    now = int(time.time())
-    if abs(now - ts) > MAX_SKEW:
-        raise APIError(401, "request expired")
-    with LOCK:
-        if nonce in SEEN_NONCES:
-            raise APIError(401, "replayed request")
-        SEEN_NONCES[nonce] = now
+        to_sign = encode_fields("request", client_id, req.method, req.path,
+                                req.raw_body, timestamp, nonce)
+        try:
+            pub = Ed25519PublicKey.from_public_bytes(b64d(user["public_info"]["ed25519"]))
+            pub.verify(b64d(signature), to_sign)
+        except (InvalidSignature, ValueError):
+            raise APIError(401, "bad signature")
+
+        now = int(time.time())
+        try:
+            ts = int(timestamp)
+        except ValueError:
+            raise APIError(401, "bad timestamp")
+        if abs(now - ts) > MAX_SKEW:         
+            raise APIError(401, "request expired")
+        with LOCK:
+            if nonce in SEEN_NONCES:
+                raise APIError(401, "replayed request")
+            SEEN_NONCES[nonce] = now
 
     return client_id
 

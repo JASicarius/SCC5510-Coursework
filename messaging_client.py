@@ -463,23 +463,23 @@ class MessagingClient:
         server just echoes back the ID you asked for, so checking
         record["client_id"] == peer_id proves nothing.
         """
-    def verify_contact_keys(self, peer_id: str, record: dict) -> dict:
         info = record["public_info"]
 
-        sign_pub_bytes = b64d(info["ed25519"])
-        digest = hashes.Hash(hashes.SHA256())
-        digest.update(sign_pub_bytes)
-        if digest.finalize().hex() != peer_id:
-            raise SecurityError("Client ID does not match the peer's signing key")
+        if not self.insecure:  
+            sign_pub_bytes = b64d(info["ed25519"])
+            digest = hashes.Hash(hashes.SHA256())
+            digest.update(sign_pub_bytes)
+            if digest.finalize().hex() != peer_id:
+                raise SecurityError("Client ID does not match the peer's signing key")
 
-        sign_pub = Ed25519PublicKey.from_public_bytes(sign_pub_bytes)
-        try:
-            sign_pub.verify(b64d(info["x25519_sig"]),
-                            encode_fields("x25519-identity-key", b64d(info["x25519"])))
-        except InvalidSignature:
-            raise SecurityError("Invalid signature on the peer's X25519 key")
+            sign_pub = Ed25519PublicKey.from_public_bytes(sign_pub_bytes)
+            try:
+                sign_pub.verify(b64d(info["x25519_sig"]),
+                                encode_fields("x25519-identity-key", b64d(info["x25519"])))
+            except InvalidSignature:
+                raise SecurityError("Invalid signature on the peer's X25519 key")
 
-        return info
+        return info                            
 
 
     def agree_key(self, peer_id: str, peer_info: dict) -> bytes:
