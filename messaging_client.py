@@ -125,7 +125,7 @@ POLL_INTERVAL = 1.0   # seconds between mailbox checks
 # setup_server_security.
 # ===========================================================================
 
-URL_SCHEME = "http"
+URL_SCHEME = "https"
 
 
 
@@ -369,7 +369,7 @@ class MessagingClient:
         # 2. Return the option that points requests at it, for example a dict like {"verify": "<the file name>"}. 
         #    Return {} if your design needs nothing extra.
         """
-        return {}
+        return {"verify": "server_cert.pem"}
 
     def auth_headers(self, method: str, path: str, body: bytes) -> dict:
         """
