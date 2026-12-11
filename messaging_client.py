@@ -112,6 +112,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 
 
 
@@ -158,6 +160,10 @@ def encode_fields(label: str, *fields) -> bytes:
         out += len(item).to_bytes(4, "big") + item
     return bytes(out)
 
+def id_from_key(sign_pub_bytes: bytes) -> str:
+    digest = hashes.Hash(hashes.SHA256())
+    digest.update(sign_pub_bytes)
+    return digest.finalize().hex()
 
 class SecurityError(Exception):
     """Raise this whenever a security check fails."""
@@ -290,14 +296,36 @@ class MessagingClient:
             format=serialization.PublicFormat.Raw,
         )
 
+        sign_priv = Ed25519PrivateKey.generate()
+        sign_pub = sign_priv.public_key()
+        sign_priv_bytes = sign_priv.private_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PrivateFormat.Raw,
+            encryption_algorithm=serialization.NoEncryption(),
+        )
+        sign_pub_bytes = sign_pub.public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+
+        x25519_sig = sign_priv.sign(encode_fields("x25519-identity-key", pub_bytes))
+
+
         self.state.update({
             "x25519_priv": b64e(priv_bytes),
-            "public_info": {"x25519": b64e(pub_bytes)},
+            "ed25519_priv": b64e(sign_priv_bytes),
+            "public_info": {
+                "x25519": b64e(pub_bytes),
+                "ed25519": b64e(sign_pub_bytes),
+                "x25519_sig": b64e(x25519_sig)
+            },
             "peers": {},
             "keys": {},
         })
 
-        self.state["client_id"] = secrets.token_hex(8)
+        digest = hashes.Hash(hashes.SHA256())
+        digest.update(sign_pub_bytes)
+        self.state["client_id"] = digest.finalize().hex()
 
         self.load_keys()
 
@@ -312,6 +340,9 @@ class MessagingClient:
         """
         raw = b64d(self.state["x25519_priv"])
         self.x25519_priv = X25519PrivateKey.from_private_bytes(raw)
+
+        raw = b64d(self.state["ed25519_priv"])
+        self.ed25519_priv = Ed25519PrivateKey.from_private_bytes(raw)
 
 
 
